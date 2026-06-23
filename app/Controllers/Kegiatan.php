@@ -10,6 +10,10 @@ class Kegiatan extends ResourceController
     {
         $json = $this->request->getJSON();
         if (!empty($json->user_id) && !empty($json->judul) && !empty($json->deskripsi) && !empty($json->lokasi) && !empty($json->jadwal) && !empty($json->skill_level)) {
+            $max_slot = isset($json->max_slot) ? (int)$json->max_slot : 4;
+            if ($max_slot < 2) {
+                return $this->respond(["message" => "Maksimal peserta minimal harus 2 orang."], 400);
+            }
             $db = \Config\Database::connect();
             
             $data = [
@@ -22,6 +26,7 @@ class Kegiatan extends ResourceController
                 'max_slot' => isset($json->max_slot) ? (int)$json->max_slot : 4,
                 'skill_level' => htmlspecialchars(strip_tags($json->skill_level)),
                 'foto_tempat' => !empty($json->foto_tempat) ? htmlspecialchars(strip_tags($json->foto_tempat)) : null,
+                'waktu_selesai' => isset($json->waktu_selesai) ? htmlspecialchars(strip_tags($json->waktu_selesai)) : 'Sampai Selesai',
                 'tanggal_input' => date('Y-m-d H:i:s')
             ];
             
@@ -48,7 +53,7 @@ class Kegiatan extends ResourceController
     {
         $db = \Config\Database::connect();
         $query = $db->query("
-            SELECT k.id, k.judul, k.deskripsi, k.kategori, k.lokasi, k.jadwal, k.max_slot, k.tanggal_input, k.user_id,
+            SELECT k.id, k.judul, k.deskripsi, k.kategori, k.lokasi, k.jadwal, k.max_slot, k.waktu_selesai, k.tanggal_input, k.user_id,
                  u.nama as host_nama,
                  u.foto_profil as host_foto,
                  (SELECT COUNT(*) FROM participants p WHERE p.kegiatan_id = k.id) as jumlah_peserta
@@ -61,7 +66,36 @@ class Kegiatan extends ResourceController
         
         if (count($results) > 0) {
             $data = [];
+            $now = new \DateTime();
             foreach ($results as $row) {
+                // Check if event is past
+                $jadwal_str = $row['jadwal'];
+                $waktu_selesai = $row['waktu_selesai'] ?? 'Sampai Selesai';
+                
+                try {
+                    $jadwal_dt = new \DateTime($jadwal_str);
+                    $end_dt = clone $jadwal_dt;
+                    
+                    if ($waktu_selesai === 'Sampai Selesai' || empty($waktu_selesai)) {
+                        $end_dt->modify('+3 hours');
+                    } else {
+                        if (preg_match('/(\d{2}):(\d{2})/', $waktu_selesai, $matches)) {
+                            $end_dt->setTime((int)$matches[1], (int)$matches[2], 0);
+                            if ($end_dt < $jadwal_dt) {
+                                $end_dt->modify('+1 day');
+                            }
+                        } else {
+                            $end_dt->modify('+3 hours');
+                        }
+                    }
+                    
+                    if ($end_dt < $now) {
+                        continue; // skip past event
+                    }
+                } catch (\Exception $e) {
+                    // ignore and do not filter
+                }
+
                 $p_query = $db->query("SELECT u.id, u.nama, u.foto_profil FROM participants p JOIN users u ON p.user_id = u.id WHERE p.kegiatan_id = ?", [$row['id']]);
                 $peserta = $p_query->getResultArray();
                 
@@ -70,6 +104,7 @@ class Kegiatan extends ResourceController
                 $row['jumlah_peserta'] = (int)$row['jumlah_peserta'];
                 $row['host_id'] = (int)$row['user_id'];
                 $row['host_foto'] = $row['host_foto'] ?? '';
+                $row['waktu_selesai'] = $row['waktu_selesai'] ?? 'Sampai Selesai';
                 $row['peserta'] = $peserta;
                 unset($row['user_id']);
                 
@@ -143,7 +178,7 @@ class Kegiatan extends ResourceController
         $user_id = (int)$user_id;
         
         $query = $db->query("
-            SELECT DISTINCT k.id, k.judul, k.deskripsi, k.kategori, k.lokasi, k.jadwal, k.max_slot, k.tanggal_input, k.user_id,
+            SELECT DISTINCT k.id, k.judul, k.deskripsi, k.kategori, k.lokasi, k.jadwal, k.max_slot, k.waktu_selesai, k.tanggal_input, k.user_id,
                  u.nama as host_nama,
                  (SELECT COUNT(*) FROM participants p WHERE p.kegiatan_id = k.id) as jumlah_peserta,
                  CASE WHEN k.user_id = ? THEN 1 ELSE 0 END as is_host
@@ -162,6 +197,36 @@ class Kegiatan extends ResourceController
             $row['jumlah_peserta'] = (int)$row['jumlah_peserta'];
             $row['host_id'] = (int)$row['user_id'];
             $row['is_host'] = (bool)$row['is_host'];
+            $row['waktu_selesai'] = $row['waktu_selesai'] ?? 'Sampai Selesai';
+            
+            // Hitung apakah kegiatan sudah selesai
+            $isFinished = false;
+            try {
+                $now = new \DateTime('now', new \DateTimeZone('Asia/Jakarta'));
+                $jadwal_dt = new \DateTime($row['jadwal'], new \DateTimeZone('Asia/Jakarta'));
+                $end_dt = clone $jadwal_dt;
+                $wSelesai = $row['waktu_selesai'];
+                
+                if ($wSelesai === 'Sampai Selesai' || empty($wSelesai)) {
+                    $end_dt->modify('+3 hours');
+                } else {
+                    if (preg_match('/(\d{2}):(\d{2})/', $wSelesai, $matches)) {
+                        $end_dt->setTime((int)$matches[1], (int)$matches[2], 0);
+                        if ($end_dt < $jadwal_dt) {
+                            $end_dt->modify('+1 day');
+                        }
+                    } else {
+                        $end_dt->modify('+3 hours');
+                    }
+                }
+                
+                if ($end_dt < $now) {
+                    $isFinished = true;
+                }
+            } catch (\Exception $e) {
+                // ignore
+            }
+            $row['is_finished'] = $isFinished;
         }
         
         return $this->respond(["data" => $activities], 200);
@@ -177,7 +242,7 @@ class Kegiatan extends ResourceController
         $id = (int)$id;
         
         $query = $db->query("
-            SELECT k.id, k.judul, k.deskripsi, k.kategori, k.lokasi, k.jadwal, k.max_slot, k.skill_level, k.foto_tempat, k.tanggal_input, k.user_id,
+            SELECT k.id, k.judul, k.deskripsi, k.kategori, k.lokasi, k.jadwal, k.max_slot, k.waktu_selesai, k.skill_level, k.foto_tempat, k.tanggal_input, k.user_id,
                  u.nama as host_nama,
                  u.foto_profil as host_foto
             FROM kegiatan k
@@ -195,6 +260,7 @@ class Kegiatan extends ResourceController
             $kegiatan['max_slot'] = (int)$kegiatan['max_slot'];
             $kegiatan['host_id'] = (int)$kegiatan['user_id'];
             $kegiatan['jumlah_peserta'] = count($peserta);
+            $kegiatan['waktu_selesai'] = $kegiatan['waktu_selesai'] ?? 'Sampai Selesai';
             $kegiatan['peserta'] = $peserta;
             unset($kegiatan['user_id']);
             
@@ -202,5 +268,80 @@ class Kegiatan extends ResourceController
         }
         
         return $this->respond(["message" => "Kegiatan tidak ditemukan."], 404);
+    }
+
+    public function update($id = null)
+    {
+        $json = $this->request->getJSON();
+        if (empty($json->id) || empty($json->user_id)) {
+            return $this->respond(["message" => "Data tidak lengkap. Butuh id dan user_id."], 400);
+        }
+
+        $db = \Config\Database::connect();
+        $id = (int)$json->id;
+        $user_id = (int)$json->user_id;
+
+        $kegiatan = $db->table('kegiatan')->where('id', $id)->get()->getRow();
+        if (!$kegiatan) {
+            return $this->respond(["message" => "Kegiatan tidak ditemukan."], 404);
+        }
+
+        if ((int)$kegiatan->user_id !== $user_id) {
+            return $this->respond(["message" => "Anda tidak memiliki hak untuk mengedit kegiatan ini."], 403);
+        }
+
+        $updateData = [];
+        if (isset($json->judul)) $updateData['judul'] = htmlspecialchars(strip_tags($json->judul));
+        if (isset($json->deskripsi)) $updateData['deskripsi'] = htmlspecialchars(strip_tags($json->deskripsi));
+        if (isset($json->kategori)) $updateData['kategori'] = htmlspecialchars(strip_tags($json->kategori));
+        if (isset($json->lokasi)) $updateData['lokasi'] = htmlspecialchars(strip_tags($json->lokasi));
+        if (isset($json->jadwal)) $updateData['jadwal'] = htmlspecialchars(strip_tags($json->jadwal));
+        if (isset($json->max_slot)) {
+            $max_slot = (int)$json->max_slot;
+            if ($max_slot < 2) {
+                return $this->respond(["message" => "Maksimal peserta minimal harus 2 orang."], 400);
+            }
+            $updateData['max_slot'] = $max_slot;
+        }
+        if (isset($json->skill_level)) $updateData['skill_level'] = htmlspecialchars(strip_tags($json->skill_level));
+        if (isset($json->foto_tempat)) $updateData['foto_tempat'] = htmlspecialchars(strip_tags($json->foto_tempat));
+        if (isset($json->waktu_selesai)) $updateData['waktu_selesai'] = htmlspecialchars(strip_tags($json->waktu_selesai));
+
+        if (empty($updateData)) {
+            return $this->respond(["message" => "Tidak ada data yang diubah."], 400);
+        }
+
+        if ($db->table('kegiatan')->where('id', $id)->update($updateData)) {
+            return $this->respond(["message" => "Kegiatan berhasil diperbarui."], 200);
+        } else {
+            return $this->respond(["message" => "Gagal memperbarui kegiatan."], 500);
+        }
+    }
+
+    public function delete($id = null)
+    {
+        $json = $this->request->getJSON();
+        if (empty($json->id) || empty($json->user_id)) {
+            return $this->respond(["message" => "Data tidak lengkap. Butuh id dan user_id."], 400);
+        }
+
+        $db = \Config\Database::connect();
+        $id = (int)$json->id;
+        $user_id = (int)$json->user_id;
+
+        $kegiatan = $db->table('kegiatan')->where('id', $id)->get()->getRow();
+        if (!$kegiatan) {
+            return $this->respond(["message" => "Kegiatan tidak ditemukan."], 404);
+        }
+
+        if ((int)$kegiatan->user_id !== $user_id) {
+            return $this->respond(["message" => "Anda tidak memiliki hak untuk menghapus kegiatan ini."], 403);
+        }
+
+        if ($db->table('kegiatan')->where('id', $id)->delete()) {
+            return $this->respond(["message" => "Kegiatan berhasil dihapus."], 200);
+        } else {
+            return $this->respond(["message" => "Gagal menghapus kegiatan."], 500);
+        }
     }
 }

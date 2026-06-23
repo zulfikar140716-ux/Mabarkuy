@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'api_service.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:web_socket_channel/io.dart';
 import 'dart:convert';
+import 'package:image_picker/image_picker.dart';
+import 'dart:io';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key});
@@ -12,6 +15,7 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> {
   final TextEditingController _messageController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   List<dynamic> _messages = [];
   int _totalParticipants = 0;
   int _currentUserId = 0;
@@ -19,6 +23,8 @@ class _ChatPageState extends State<ChatPage> {
   int _kegiatanId = 1;
   bool _isLoading = true;
   bool _isSending = false;
+  bool _showEmojiPicker = false;
+  bool _isFinished = false;
   WebSocketChannel? _channel;
 
   @override
@@ -29,23 +35,38 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _initChat() async {
     final user = await ApiService.getCurrentUser();
-    _currentUserId = user['id'] as int;
+    _currentUserId = int.tryParse(user['id'].toString()) ?? 0;
     _currentUserName = user['nama'] as String;
 
     // Ambil kegiatan_id dari route arguments
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final args = ModalRoute.of(context)?.settings.arguments;
-      if (args is int) {
-        _kegiatanId = args;
+      if (args != null) {
+        _kegiatanId = int.tryParse(args.toString()) ?? 1;
       }
       _loadMessages();
       _connectWebSocket();
     });
   }
 
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
   void _connectWebSocket() {
     try {
-      _channel = WebSocketChannel.connect(Uri.parse(ApiService.wsBaseUrl));
+      _channel = IOWebSocketChannel.connect(
+        Uri.parse(ApiService.wsBaseUrl),
+        headers: {'X-Tunnel-Skip-AntiPhishing-Page': 'true'},
+      );
       _channel!.stream.listen((message) {
         final data = jsonDecode(message);
         if (data['kegiatan_id'] == _kegiatanId) {
@@ -55,6 +76,7 @@ class _ChatPageState extends State<ChatPage> {
               _messages.add(data);
             }
           });
+          _scrollToBottom();
         }
       }, onError: (error) {
         print("WebSocket Error: $error");
@@ -73,8 +95,10 @@ class _ChatPageState extends State<ChatPage> {
         setState(() {
           _messages = result['body']['messages'] ?? [];
           _totalParticipants = result['body']['total_participants'] ?? 0;
+          _isFinished = result['body']['is_finished'] ?? false;
           _isLoading = false;
         });
+        _scrollToBottom();
       } else {
         setState(() => _isLoading = false);
       }
@@ -107,6 +131,7 @@ class _ChatPageState extends State<ChatPage> {
             _messages.add(chatData);
           }
         });
+        _scrollToBottom();
 
         // Broadcast via WebSocket untuk pengguna lain
         if (_channel != null) {
@@ -126,10 +151,10 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     _messageController.dispose();
+    _scrollController.dispose();
     _channel?.sink.close();
     super.dispose();
   }
-
   @override
   Widget build(BuildContext context) {
     const Color primaryColor = Color(0xFFFF6B00);
@@ -137,7 +162,6 @@ class _ChatPageState extends State<ChatPage> {
 
     return Scaffold(
       backgroundColor: bgColor,
-      // 1. App Bar
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 1,
@@ -149,8 +173,35 @@ class _ChatPageState extends State<ChatPage> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Group Chat', style: TextStyle(color: Color(0xFF1A1A1A), fontSize: 18, fontWeight: FontWeight.bold)),
-            Text('$_totalParticipants participants active', style: const TextStyle(color: Color(0xFF008955), fontSize: 12, fontWeight: FontWeight.w600)),
+            Row(
+              children: [
+                const Text('Group Chat', style: TextStyle(color: Color(0xFF1A1A1A), fontSize: 18, fontWeight: FontWeight.bold)),
+                if (_isFinished) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.grey[300],
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text(
+                      'Selesai',
+                      style: TextStyle(color: Colors.black87, fontSize: 10, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            Text(
+              _isFinished 
+                  ? 'Obrolan ditutup' 
+                  : '$_totalParticipants participants active', 
+              style: TextStyle(
+                color: _isFinished ? Colors.grey : const Color(0xFF008955), 
+                fontSize: 12, 
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
         ),
         actions: [
@@ -158,8 +209,6 @@ class _ChatPageState extends State<ChatPage> {
           IconButton(icon: const Icon(Icons.refresh, color: Color(0xFF4A4A4A)), onPressed: _loadMessages),
         ],
       ),
-      
-      // 2. Chat Content
       body: Column(
         children: [
           Expanded(
@@ -179,6 +228,7 @@ class _ChatPageState extends State<ChatPage> {
                         ),
                       )
                     : ListView.builder(
+                        controller: _scrollController,
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
                         itemCount: _messages.length,
                         itemBuilder: (context, index) {
@@ -206,6 +256,7 @@ class _ChatPageState extends State<ChatPage> {
                       ),
           ),
           
+          if (_showEmojiPicker && !_isFinished) _buildEmojiPicker(),
           // 3. Input Message
           _buildMessageInput(primaryColor),
         ],
@@ -224,6 +275,43 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  bool _isImageMessage(String text) {
+    return text.startsWith('http') && (
+      text.contains('/uploads/') || 
+      text.endsWith('.jpg') || 
+      text.endsWith('.png') || 
+      text.endsWith('.jpeg') || 
+      text.endsWith('.gif')
+    );
+  }
+
+  Widget _buildMessageContent(String text, Color textColor) {
+    if (_isImageMessage(text)) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.network(
+          text,
+          fit: BoxFit.cover,
+          headers: const {'X-Tunnel-Skip-AntiPhishing-Page': 'true'},
+          loadingBuilder: (context, child, loadingProgress) {
+            if (loadingProgress == null) return child;
+            return const Padding(
+              padding: EdgeInsets.all(12.0),
+              child: SizedBox(
+                width: 20, height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            );
+          },
+          errorBuilder: (context, error, stackTrace) {
+            return const Icon(Icons.broken_image, size: 40);
+          },
+        ),
+      );
+    }
+    return Text(text, style: TextStyle(color: textColor, fontSize: 14, height: 1.4));
+  }
+
   // Pesan dari orang lain
   Widget _buildOtherMessage({required String name, required String? avatarUrl, required String text, required String time}) {
     return Row(
@@ -231,7 +319,7 @@ class _ChatPageState extends State<ChatPage> {
       children: [
         CircleAvatar(
           radius: 16, 
-          backgroundImage: avatarUrl != null && avatarUrl.isNotEmpty ? NetworkImage(avatarUrl) : null,
+          backgroundImage: avatarUrl != null && avatarUrl.isNotEmpty ? NetworkImage(avatarUrl, headers: const {'X-Tunnel-Skip-AntiPhishing-Page': 'true'}) : null,
           child: (avatarUrl == null || avatarUrl.isEmpty) ? const Icon(Icons.person, size: 20, color: Colors.grey) : null,
         ),
         const SizedBox(width: 10),
@@ -252,7 +340,7 @@ class _ChatPageState extends State<ChatPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(text, style: const TextStyle(color: Color(0xFF1A1A1A), fontSize: 14, height: 1.4)),
+                    _buildMessageContent(text, const Color(0xFF1A1A1A)),
                     const SizedBox(height: 6),
                     Align(alignment: Alignment.bottomRight, child: Text(time, style: const TextStyle(color: Color(0xFFA0A0A0), fontSize: 10, fontWeight: FontWeight.w500))),
                   ],
@@ -283,7 +371,7 @@ class _ChatPageState extends State<ChatPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(text, style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.4)),
+                _buildMessageContent(text, Colors.white),
                 const SizedBox(height: 6),
                 Align(
                   alignment: Alignment.bottomRight,
@@ -301,8 +389,87 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Future<void> _pickAndSendImage() async {
+    final picker = ImagePicker();
+    final pickedFile = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 40,
+    );
+    if (pickedFile == null) return;
+
+    setState(() => _isSending = true);
+    try {
+      final uploadResult = await ApiService.uploadImage(pickedFile.path);
+      if (uploadResult['statusCode'] == 201 || uploadResult['statusCode'] == 200) {
+        final String imageUrl = uploadResult['body']['url'];
+        _messageController.text = imageUrl;
+        await _sendMessage();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Gagal mengunggah foto.')),
+        );
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error mengunggah foto: $e')),
+      );
+    } finally {
+      setState(() => _isSending = false);
+    }
+  }
+
+  Widget _buildEmojiPicker() {
+    final List<String> emojis = ['👋', '👍', '😂', '🔥', '❤️', '👏', '⚽', '🏸', '🏀', '🎮', '🍕', '🍻'];
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+      color: Colors.white,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: emojis.map((emoji) {
+          return GestureDetector(
+            onTap: () {
+              final text = _messageController.text;
+              _messageController.text = text + emoji;
+              _messageController.selection = TextSelection.fromPosition(
+                TextPosition(offset: _messageController.text.length),
+              );
+            },
+            child: Text(
+              emoji,
+              style: const TextStyle(fontSize: 26),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   // Input bar
   Widget _buildMessageInput(Color primaryColor) {
+    if (_isFinished) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        color: Colors.grey[200],
+        child: const SafeArea(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.lock_outline, color: Colors.grey, size: 20),
+              SizedBox(width: 8),
+              Text(
+                'Mabar ini telah selesai. Obrolan ditutup.',
+                style: TextStyle(
+                  color: Colors.grey,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
@@ -312,7 +479,10 @@ class _ChatPageState extends State<ChatPage> {
       child: SafeArea(
         child: Row(
           children: [
-            const Icon(Icons.add_circle_outline, color: Color(0xFF6B5A50), size: 28),
+            GestureDetector(
+              onTap: _pickAndSendImage,
+              child: const Icon(Icons.add_circle_outline, color: Color(0xFF6B5A50), size: 28),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Container(
@@ -327,7 +497,18 @@ class _ChatPageState extends State<ChatPage> {
                         onSubmitted: (_) => _sendMessage(),
                       ),
                     ),
-                    const Icon(Icons.sentiment_satisfied_alt, color: Color(0xFF0055FF), size: 24),
+                    GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _showEmojiPicker = !_showEmojiPicker;
+                        });
+                      },
+                      child: Icon(
+                        _showEmojiPicker ? Icons.keyboard : Icons.sentiment_satisfied_alt,
+                        color: const Color(0xFF0055FF),
+                        size: 24,
+                      ),
+                    ),
                   ],
                 ),
               ),

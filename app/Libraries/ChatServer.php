@@ -32,13 +32,16 @@ class ChatServer implements MessageComponentInterface
             $db = \Config\Database::connect();
             $user = $db->table('users')->where('id', $data['user_id'])->get()->getRow();
             $senderNama = $user ? $user->nama : 'User';
+            $fotoProfil = $user ? ($user->foto_profil ?? '') : '';
             
             $payload = json_encode([
+                'id' => isset($data['id']) ? (int)$data['id'] : null,
                 'kegiatan_id' => (int)$data['kegiatan_id'],
                 'user_id' => (int)$data['user_id'],
                 'sender_nama' => $senderNama,
+                'foto_profil' => $fotoProfil,
                 'message' => htmlspecialchars(strip_tags($data['message'])),
-                'created_at' => date('Y-m-d H:i:s')
+                'created_at' => isset($data['created_at']) ? $data['created_at'] : date('Y-m-d H:i:s')
             ]);
             
             foreach ($this->clients as $client) {

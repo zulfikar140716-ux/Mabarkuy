@@ -12,6 +12,7 @@ class _RegisterPageState extends State<RegisterPage> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  bool _obscurePassword = true;
   bool _agreeToTerms = false;
   bool _isLoading = false;
   
@@ -184,8 +185,19 @@ class _RegisterPageState extends State<RegisterPage> {
                 hintText: '••••••••',
                 icon: Icons.lock_outline,
                 backgroundColor: inputBackground,
-                obscureText: true,
+                obscureText: _obscurePassword,
                 controller: _passwordController,
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                    color: const Color(0xFF909090),
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _obscurePassword = !_obscurePassword;
+                    });
+                  },
+                ),
               ),
               const SizedBox(height: 28),
               
@@ -377,6 +389,7 @@ class _RegisterPageState extends State<RegisterPage> {
     bool obscureText = false,
     TextInputType? keyboardType,
     TextEditingController? controller,
+    Widget? suffixIcon,
   }) {
     return TextField(
       controller: controller,
@@ -387,6 +400,7 @@ class _RegisterPageState extends State<RegisterPage> {
         hintText: hintText,
         hintStyle: const TextStyle(color: Color(0xFF909090), fontWeight: FontWeight.w500),
         prefixIcon: Icon(icon, color: const Color(0xFF909090), size: 22),
+        suffixIcon: suffixIcon,
         filled: true,
         fillColor: backgroundColor,
         contentPadding: const EdgeInsets.symmetric(vertical: 18.0),

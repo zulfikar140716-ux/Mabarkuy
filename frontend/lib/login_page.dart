@@ -11,7 +11,22 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  bool _obscurePassword = true;
   bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAutoLogin();
+  }
+
+  Future<void> _checkAutoLogin() async {
+    final loggedIn = await ApiService.isLoggedIn();
+    if (loggedIn) {
+      if (!mounted) return;
+      Navigator.pushReplacementNamed(context, '/home');
+    }
+  }
 
   Future<void> _handleLogin() async {
     final email = _emailController.text.trim();
@@ -68,6 +83,7 @@ class _LoginPageState extends State<LoginPage> {
           Image.network(
             '${ApiService.baseUrl.replaceAll('/api', '')}/basketballgenerativeai.jpg', 
             fit: BoxFit.cover,
+            headers: const {'X-Tunnel-Skip-AntiPhishing-Page': 'true'},
           ),
           // Dark Overlay
           Container(
@@ -108,17 +124,16 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ),
                     const SizedBox(height: 40),
-                    // Email Input
+
                     TextField(
                       controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
-                        hintText: 'Email or Username',
+                        hintText: 'Email',
                         hintStyle: const TextStyle(color: Colors.white70),
                         filled: true,
                         fillColor: Colors.white.withOpacity(0.3),
-                        prefixIcon: const Icon(Icons.person_outline, color: Colors.white),
+                        prefixIcon: const Icon(Icons.email_outlined, color: Colors.white),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                           borderSide: BorderSide.none,
@@ -134,10 +149,10 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    // Password Input
+
                     TextField(
                       controller: _passwordController,
-                      obscureText: true,
+                      obscureText: _obscurePassword,
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
                         hintText: 'Password',
@@ -145,6 +160,17 @@ class _LoginPageState extends State<LoginPage> {
                         filled: true,
                         fillColor: Colors.white.withOpacity(0.3),
                         prefixIcon: const Icon(Icons.lock_outline, color: Colors.white),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                            color: Colors.white,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _obscurePassword = !_obscurePassword;
+                            });
+                          },
+                        ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                           borderSide: BorderSide.none,

@@ -21,6 +21,8 @@ $routes->group('api', function($routes) {
     $routes->get('kegiatan/read', 'Kegiatan::read');
     $routes->get('kegiatan/detail/(:num)', 'Kegiatan::detail/$1');
     $routes->get('kegiatan/my_activities/(:num)', 'Kegiatan::my_activities/$1');
+    $routes->post('kegiatan/update', 'Kegiatan::update');
+    $routes->post('kegiatan/delete', 'Kegiatan::delete');
 
     $routes->post('upload/image', 'Upload::image');
 

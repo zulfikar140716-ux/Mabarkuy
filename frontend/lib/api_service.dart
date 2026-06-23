@@ -8,9 +8,9 @@ class ApiService {
   // static const String baseUrl = 'http://10.0.2.2:8080/api';
   // static const String wsBaseUrl = 'ws://10.0.2.2:8081';
   // Tunnel untuk Backend API (CodeIgniter port 8080)
-  static const String baseUrl = 'http://localhost:8080/api';
+  static const String baseUrl = 'https://tidy-book-l3v7tvj-8080.asse.devtunnels.ms/api';
   // static const String baseUrl = 'https://wxqik-182-253-96-51.free.pinggy.net/api';
-  static const String wsBaseUrl = 'ws://localhost:8081';
+  static const String wsBaseUrl = 'wss://tidy-book-l3v7tvj-8081.asse.devtunnels.ms';
 
   // ==================== AUTH ====================
 
@@ -18,7 +18,10 @@ class ApiService {
   static Future<Map<String, dynamic>> login(String email, String password) async {
     final response = await http.post(
       Uri.parse('$baseUrl/auth/login'),
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Tunnel-Skip-AntiPhishing-Page': 'true',
+      },
       body: jsonEncode({'email': email, 'password': password}),
     );
 
@@ -47,7 +50,10 @@ class ApiService {
   }) async {
     final response = await http.post(
       Uri.parse('$baseUrl/auth/register'),
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Tunnel-Skip-AntiPhishing-Page': 'true',
+      },
       body: jsonEncode({
         'nama': nama,
         'email': email,
@@ -63,6 +69,7 @@ class ApiService {
   static Future<Map<String, dynamic>> getProfile(int userId) async {
     final response = await http.get(
       Uri.parse('$baseUrl/auth/profile/$userId'),
+      headers: {'X-Tunnel-Skip-AntiPhishing-Page': 'true'},
     );
     return {'statusCode': response.statusCode, 'body': jsonDecode(response.body)};
   }
@@ -83,7 +90,10 @@ class ApiService {
 
     final response = await http.post(
       Uri.parse('$baseUrl/auth/update_profile'),
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Tunnel-Skip-AntiPhishing-Page': 'true',
+      },
       body: jsonEncode(body),
     );
     
@@ -132,6 +142,7 @@ class ApiService {
   static Future<Map<String, dynamic>> getAllKegiatan() async {
     final response = await http.get(
       Uri.parse('$baseUrl/kegiatan/read'),
+      headers: {'X-Tunnel-Skip-AntiPhishing-Page': 'true'},
     );
     return {'statusCode': response.statusCode, 'body': jsonDecode(response.body)};
   }
@@ -140,6 +151,7 @@ class ApiService {
   static Future<Map<String, dynamic>> getKegiatanDetail(int kegiatanId) async {
     final response = await http.get(
       Uri.parse('$baseUrl/kegiatan/detail/$kegiatanId'),
+      headers: {'X-Tunnel-Skip-AntiPhishing-Page': 'true'},
     );
     return {'statusCode': response.statusCode, 'body': jsonDecode(response.body)};
   }
@@ -154,11 +166,15 @@ class ApiService {
     required String jadwal,
     required String skillLevel,
     String? fotoTempat,
+    String? waktuSelesai,
     int maxSlot = 4,
   }) async {
     final response = await http.post(
       Uri.parse('$baseUrl/kegiatan/create'),
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Tunnel-Skip-AntiPhishing-Page': 'true',
+      },
       body: jsonEncode({
         'user_id': userId,
         'judul': judul,
@@ -169,6 +185,7 @@ class ApiService {
         'max_slot': maxSlot,
         'skill_level': skillLevel,
         'foto_tempat': fotoTempat,
+        'waktu_selesai': waktuSelesai ?? 'Sampai Selesai',
       }),
     );
     return {'statusCode': response.statusCode, 'body': jsonDecode(response.body)};
@@ -177,6 +194,7 @@ class ApiService {
   /// Upload gambar ke server
   static Future<Map<String, dynamic>> uploadImage(String filePath) async {
     final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/upload/image'));
+    request.headers['X-Tunnel-Skip-AntiPhishing-Page'] = 'true';
     request.files.add(await http.MultipartFile.fromPath('image', filePath));
     
     final response = await request.send();
@@ -189,6 +207,7 @@ class ApiService {
   static Future<Map<String, dynamic>> getMyActivities(int userId) async {
     final response = await http.get(
       Uri.parse('$baseUrl/kegiatan/my_activities/$userId'),
+      headers: {'X-Tunnel-Skip-AntiPhishing-Page': 'true'},
     );
     return {'statusCode': response.statusCode, 'body': jsonDecode(response.body)};
   }
@@ -197,8 +216,64 @@ class ApiService {
   static Future<Map<String, dynamic>> joinKegiatan(int kegiatanId, int userId) async {
     final response = await http.post(
       Uri.parse('$baseUrl/kegiatan/join'),
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Tunnel-Skip-AntiPhishing-Page': 'true',
+      },
       body: jsonEncode({'kegiatan_id': kegiatanId, 'user_id': userId}),
+    );
+    return {'statusCode': response.statusCode, 'body': jsonDecode(response.body)};
+  }
+
+  /// Update kegiatan (CRUD)
+  static Future<Map<String, dynamic>> updateKegiatan({
+    required int id,
+    required int userId,
+    required String judul,
+    required String deskripsi,
+    required String kategori,
+    required String lokasi,
+    required String jadwal,
+    required String skillLevel,
+    int maxSlot = 4,
+    String? fotoTempat,
+    String? waktuSelesai,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/kegiatan/update'),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Tunnel-Skip-AntiPhishing-Page': 'true',
+      },
+      body: jsonEncode({
+        'id': id,
+        'user_id': userId,
+        'judul': judul,
+        'deskripsi': deskripsi,
+        'kategori': kategori,
+        'lokasi': lokasi,
+        'jadwal': jadwal,
+        'skill_level': skillLevel,
+        'max_slot': maxSlot,
+        'foto_tempat': fotoTempat,
+        'waktu_selesai': waktuSelesai ?? 'Sampai Selesai',
+      }),
+    );
+    return {'statusCode': response.statusCode, 'body': jsonDecode(response.body)};
+  }
+
+  /// Hapus kegiatan (CRUD)
+  static Future<Map<String, dynamic>> deleteKegiatan(int id, int userId) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/kegiatan/delete'),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Tunnel-Skip-AntiPhishing-Page': 'true',
+      },
+      body: jsonEncode({
+        'id': id,
+        'user_id': userId,
+      }),
     );
     return {'statusCode': response.statusCode, 'body': jsonDecode(response.body)};
   }
@@ -209,6 +284,7 @@ class ApiService {
   static Future<Map<String, dynamic>> getChatMessages(int kegiatanId) async {
     final response = await http.get(
       Uri.parse('$baseUrl/chat/read/$kegiatanId'),
+      headers: {'X-Tunnel-Skip-AntiPhishing-Page': 'true'},
     );
     return {'statusCode': response.statusCode, 'body': jsonDecode(response.body)};
   }
@@ -221,7 +297,10 @@ class ApiService {
   }) async {
     final response = await http.post(
       Uri.parse('$baseUrl/chat/send'),
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Tunnel-Skip-AntiPhishing-Page': 'true',
+      },
       body: jsonEncode({
         'kegiatan_id': kegiatanId,
         'user_id': userId,

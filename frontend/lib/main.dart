@@ -7,6 +7,8 @@ import 'add_event_page.dart';
 import 'chat_page.dart';
 import 'profile_page.dart';
 import 'edit_profile_page.dart';
+import 'edit_event_page.dart';
+import 'chat_list_page.dart';
 
 void main() {
   runApp(const MabarkuyApp());
@@ -34,6 +36,8 @@ class MabarkuyApp extends StatelessWidget {
         '/chat': (context) => const ChatPage(),
         '/profile': (context) => const ProfilePage(),
         '/edit_profile': (context) => const EditProfilePage(),
+        '/edit_event': (context) => const EditEventPage(),
+        '/chat_list': (context) => const ChatListPage(),
       },
     );
   }

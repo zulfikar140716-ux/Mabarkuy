@@ -15,6 +15,37 @@ class Chat extends ResourceController
         $db = \Config\Database::connect();
         $kegiatan_id = (int)$kegiatan_id;
         
+        $kegiatan = $db->table('kegiatan')->where('id', $kegiatan_id)->get()->getRowArray();
+        $isFinished = false;
+        if ($kegiatan) {
+            $jadwal_str = $kegiatan['jadwal'];
+            $waktu_selesai = $kegiatan['waktu_selesai'] ?? 'Sampai Selesai';
+            try {
+                $now = new \DateTime('now', new \DateTimeZone('Asia/Jakarta'));
+                $jadwal_dt = new \DateTime($jadwal_str, new \DateTimeZone('Asia/Jakarta'));
+                $end_dt = clone $jadwal_dt;
+                
+                if ($waktu_selesai === 'Sampai Selesai' || empty($waktu_selesai)) {
+                    $end_dt->modify('+3 hours');
+                } else {
+                    if (preg_match('/(\d{2}):(\d{2})/', $waktu_selesai, $matches)) {
+                        $end_dt->setTime((int)$matches[1], (int)$matches[2], 0);
+                        if ($end_dt < $jadwal_dt) {
+                            $end_dt->modify('+1 day');
+                        }
+                    } else {
+                        $end_dt->modify('+3 hours');
+                    }
+                }
+                
+                if ($end_dt < $now) {
+                    $isFinished = true;
+                }
+            } catch (\Exception $e) {
+                // ignore
+            }
+        }
+        
         $query = $db->query("
             SELECT cm.id, cm.message, cm.created_at, cm.user_id, u.nama as sender_nama, u.foto_profil
             FROM chat_messages cm
@@ -36,7 +67,8 @@ class Chat extends ResourceController
         
         return $this->respond([
             "messages" => $messages,
-            "total_participants" => (int)$p_count['total']
+            "total_participants" => (int)$p_count['total'],
+            "is_finished" => $isFinished
         ], 200);
     }
     
@@ -61,7 +93,7 @@ class Chat extends ResourceController
                 return $this->respondCreated([
                     "message" => "Pesan terkirim.",
                     "chat" => [
-                        "id" => (int)$msg_id,
+                        "id" => (int)$db->insertID(),
                         "kegiatan_id" => $kegiatan_id,
                         "user_id" => $user_id,
                         "sender_nama" => $user['nama'] ?? 'User',

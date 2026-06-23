@@ -124,3 +124,9 @@ _modules/*
 
 /results/
 /phpunit*.xml
+
+# Custom project files
+devtunnel.exe
+public/uploads/*
+test_img.jpg
+

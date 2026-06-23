@@ -21,8 +21,11 @@ class _AddEventPageState extends State<AddEventPage> {
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _locationController = TextEditingController();
   final TextEditingController _dateController = TextEditingController();
-  final TextEditingController _timeController = TextEditingController();
+  final TextEditingController _startTimeController = TextEditingController();
+  final TextEditingController _endTimeController = TextEditingController();
   final TextEditingController _skillLevelController = TextEditingController();
+  final TextEditingController _maxSlotController = TextEditingController(text: '4');
+  bool _isUntilFinished = true;
   
   File? _selectedImage;
   LatLng? _selectedLocation;
@@ -30,10 +33,39 @@ class _AddEventPageState extends State<AddEventPage> {
 
   Future<void> _pickImage() async {
     final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
+    final pickedFile = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 40,
+    );
     if (pickedFile != null) {
       setState(() {
         _selectedImage = File(pickedFile.path);
+      });
+    }
+  }
+
+  Future<void> _selectDate() async {
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now(),
+      firstDate: DateTime.now().subtract(const Duration(days: 30)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) {
+      setState(() {
+        _dateController.text = "${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}";
+      });
+    }
+  }
+
+  Future<void> _selectTime(TextEditingController controller) async {
+    final TimeOfDay? picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.now(),
+    );
+    if (picked != null) {
+      setState(() {
+        controller.text = "${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}";
       });
     }
   }
@@ -43,12 +75,18 @@ class _AddEventPageState extends State<AddEventPage> {
     final desc = _descriptionController.text.trim();
     final location = _locationController.text.trim();
     final date = _dateController.text.trim();
-    final time = _timeController.text.trim();
-
+    final startTime = _startTimeController.text.trim();
+    final endTime = _endTimeController.text.trim();
     final skillLevel = _skillLevelController.text.trim();
 
-    if (title.isEmpty || desc.isEmpty || location.isEmpty || date.isEmpty || time.isEmpty || skillLevel.isEmpty) {
+    if (title.isEmpty || desc.isEmpty || location.isEmpty || date.isEmpty || startTime.isEmpty || skillLevel.isEmpty || (!_isUntilFinished && endTime.isEmpty)) {
       _showSnackBar('Mohon lengkapi semua data event wajib.');
+      return;
+    }
+
+    final maxSlotVal = int.tryParse(_maxSlotController.text.trim()) ?? 0;
+    if (maxSlotVal < 2) {
+      _showSnackBar('Maksimal peserta minimal harus 2 orang.');
       return;
     }
 
@@ -64,10 +102,11 @@ class _AddEventPageState extends State<AddEventPage> {
       }
 
       final user = await ApiService.getCurrentUser();
-      final jadwal = '$date $time:00'; // Format: YYYY-MM-DD HH:MM:SS
+      final jadwal = '$date $startTime:00'; // Format: YYYY-MM-DD HH:MM:SS
       final locationString = _selectedLocation != null 
           ? "$location|${_selectedLocation!.latitude},${_selectedLocation!.longitude}"
           : location;
+      final waktuSelesai = _isUntilFinished ? 'Sampai Selesai' : endTime;
 
       final result = await ApiService.createKegiatan(
         userId: user['id'],
@@ -78,6 +117,8 @@ class _AddEventPageState extends State<AddEventPage> {
         jadwal: jadwal,
         skillLevel: skillLevel,
         fotoTempat: fotoUrl,
+        waktuSelesai: waktuSelesai,
+        maxSlot: int.tryParse(_maxSlotController.text) ?? 4,
       );
 
       setState(() => _isLoading = false);
@@ -113,7 +154,8 @@ class _AddEventPageState extends State<AddEventPage> {
     _descriptionController.dispose();
     _locationController.dispose();
     _dateController.dispose();
-    _timeController.dispose();
+    _startTimeController.dispose();
+    _endTimeController.dispose();
     _skillLevelController.dispose();
     super.dispose();
   }
@@ -168,7 +210,7 @@ class _AddEventPageState extends State<AddEventPage> {
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
-                  children: ['Tennis', 'Badminton', 'Soccer', 'Basketball'].map((cat) {
+                  children: ['Tennis', 'Football', 'Basketball', 'Badminton', 'E-sports', 'Board Games', 'Social Hangouts'].map((cat) {
                     return GestureDetector(
                       onTap: () => setState(() => _selectedCategory = cat),
                       child: _buildCategoryChip(cat, _selectedCategory == cat, primaryColor),
@@ -191,6 +233,9 @@ class _AddEventPageState extends State<AddEventPage> {
                     const SizedBox(height: 20),
                     _buildInputLabel('Level Kemampuan (Skill Level)'),
                     _buildTextField(hintText: 'Cth. Pemula, Menengah, Mahir', controller: _skillLevelController),
+                    const SizedBox(height: 20),
+                    _buildInputLabel('Maksimal Peserta'),
+                    _buildTextField(hintText: 'Cth. 4, 8, 12', controller: _maxSlotController, keyboardType: TextInputType.number),
                   ],
                 ),
               ),
@@ -227,7 +272,7 @@ class _AddEventPageState extends State<AddEventPage> {
                           ),
                           children: [
                             TileLayer(
-                              urlTemplate: 'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
+                              urlTemplate: 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
                               userAgentPackageName: 'com.mabarkuy.app',
                             ),
                             if (_selectedLocation != null)
@@ -283,32 +328,79 @@ class _AddEventPageState extends State<AddEventPage> {
               const SizedBox(height: 16),
               
               // 6. Date & Time
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildCardContainer(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildInputLabel('Tanggal'),
-                          _buildTextField(hintText: 'YYYY-MM-DD', prefixIcon: Icons.calendar_today_outlined, controller: _dateController),
-                        ],
-                      ),
+              _buildCardContainer(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildInputLabel('Tanggal Kegiatan'),
+                    _buildTextField(
+                      hintText: 'Pilih Tanggal',
+                      prefixIcon: Icons.calendar_today_outlined,
+                      controller: _dateController,
+                      readOnly: true,
+                      onTap: _selectDate,
                     ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _buildCardContainer(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildInputLabel('Jam'),
-                          _buildTextField(hintText: 'HH:MM', prefixIcon: Icons.access_time, controller: _timeController),
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildInputLabel('Jam Mulai'),
+                              _buildTextField(
+                                hintText: 'Pilih Jam',
+                                prefixIcon: Icons.access_time,
+                                controller: _startTimeController,
+                                readOnly: true,
+                                onTap: () => _selectTime(_startTimeController),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (!_isUntilFinished) ...[
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildInputLabel('Jam Selesai'),
+                                _buildTextField(
+                                  hintText: 'Pilih Jam',
+                                  prefixIcon: Icons.access_time,
+                                  controller: _endTimeController,
+                                  readOnly: true,
+                                  onTap: () => _selectTime(_endTimeController),
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
-                      ),
+                      ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Checkbox(
+                          value: _isUntilFinished,
+                          onChanged: (val) {
+                            setState(() {
+                              _isUntilFinished = val ?? true;
+                              if (_isUntilFinished) {
+                                _endTimeController.clear();
+                              }
+                            });
+                          },
+                          activeColor: primaryColor,
+                        ),
+                        const Text(
+                          'Sampai Selesai',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1A1A1A)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 36),
               
@@ -350,9 +442,10 @@ class _AddEventPageState extends State<AddEventPage> {
         child: BottomNavigationBar(
           currentIndex: _selectedIndex,
           onTap: (index) {
-            setState(() => _selectedIndex = index);
+            if (index == 1) return;
             if (index == 0) Navigator.pushReplacementNamed(context, '/home');
-            if (index == 2) Navigator.pushReplacementNamed(context, '/profile');
+            if (index == 2) Navigator.pushReplacementNamed(context, '/chat_list');
+            if (index == 3) Navigator.pushReplacementNamed(context, '/profile');
           },
           selectedItemColor: primaryColor,
           unselectedItemColor: const Color(0xFF8A8A8A),
@@ -360,9 +453,11 @@ class _AddEventPageState extends State<AddEventPage> {
           unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500),
           backgroundColor: Colors.white,
           elevation: 0,
+          type: BottomNavigationBarType.fixed,
           items: const [
             BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.home_outlined, size: 28)), label: 'Beranda'),
             BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.add_circle, size: 28)), label: 'Tambah'),
+            BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.chat_bubble_outline, size: 28)), label: 'Obrolan'),
             BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.person_outline, size: 28)), label: 'Profil'),
           ],
         ),
@@ -403,10 +498,21 @@ class _AddEventPageState extends State<AddEventPage> {
     );
   }
 
-  Widget _buildTextField({required String hintText, int maxLines = 1, IconData? prefixIcon, TextEditingController? controller}) {
+  Widget _buildTextField({
+    required String hintText,
+    int maxLines = 1,
+    IconData? prefixIcon,
+    TextEditingController? controller,
+    bool readOnly = false,
+    VoidCallback? onTap,
+    TextInputType keyboardType = TextInputType.text,
+  }) {
     return TextField(
       controller: controller,
       maxLines: maxLines,
+      readOnly: readOnly,
+      onTap: onTap,
+      keyboardType: keyboardType,
       style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
       decoration: InputDecoration(
         hintText: hintText,

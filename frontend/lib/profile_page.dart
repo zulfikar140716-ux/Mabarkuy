@@ -9,7 +9,7 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  int _selectedIndex = 2; // Tab "Profile" aktif
+  int _selectedIndex = 3; // Tab "Profile" aktif (index 3)
   Map<String, dynamic> _userData = {};
   List<dynamic> _myActivities = [];
   bool _isLoading = true;
@@ -184,9 +184,10 @@ class _ProfilePageState extends State<ProfilePage> {
         child: BottomNavigationBar(
           currentIndex: _selectedIndex,
           onTap: (index) {
-            setState(() => _selectedIndex = index);
+            if (index == 3) return;
             if (index == 0) Navigator.pushReplacementNamed(context, '/home');
             if (index == 1) Navigator.pushReplacementNamed(context, '/add_event');
+            if (index == 2) Navigator.pushReplacementNamed(context, '/chat_list');
           },
           selectedItemColor: primaryColor,
           unselectedItemColor: const Color(0xFF8A8A8A),
@@ -194,9 +195,11 @@ class _ProfilePageState extends State<ProfilePage> {
           unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500),
           backgroundColor: Colors.white,
           elevation: 0,
+          type: BottomNavigationBarType.fixed,
           items: const [
             BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.home_outlined, size: 28)), label: 'Beranda'),
             BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.add_circle_outline, size: 28)), label: 'Tambah'),
+            BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.chat_bubble_outline, size: 28)), label: 'Obrolan'),
             BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.person, size: 28)), label: 'Profil'),
           ],
         ),
@@ -231,7 +234,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   radius: 46,
                   backgroundColor: Colors.grey[200],
                   backgroundImage: _userData['foto_profil'] != null && _userData['foto_profil'].toString().isNotEmpty
-                      ? NetworkImage(_userData['foto_profil'])
+                      ? NetworkImage(_userData['foto_profil'], headers: const {'X-Tunnel-Skip-AntiPhishing-Page': 'true'})
                       : null,
                   child: (_userData['foto_profil'] == null || _userData['foto_profil'].toString().isEmpty)
                       ? const Icon(Icons.person, size: 50, color: Colors.grey)

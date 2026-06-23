@@ -63,7 +63,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   Future<void> _pickImage() async {
     final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
+    final pickedFile = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 40,
+    );
     
     if (pickedFile != null) {
       setState(() => _isLoading = true);
@@ -167,7 +170,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                           radius: 50,
                           backgroundColor: Colors.grey[200],
                           backgroundImage: _profileImageUrl != null && _profileImageUrl!.isNotEmpty
-                              ? NetworkImage(_profileImageUrl!)
+                              ? NetworkImage(_profileImageUrl!, headers: const {'X-Tunnel-Skip-AntiPhishing-Page': 'true'})
                               : null,
                           child: (_profileImageUrl == null || _profileImageUrl!.isEmpty)
                               ? const Icon(Icons.person, size: 50, color: Colors.grey)

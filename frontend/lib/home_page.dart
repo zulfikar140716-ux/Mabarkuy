@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'api_service.dart';
+import 'dart:async';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -13,33 +14,66 @@ class _HomePageState extends State<HomePage> {
   List<dynamic> _kegiatanList = [];
   bool _isLoading = true;
   String _selectedCategory = 'Semua Olahraga';
+  int _currentUserId = 0;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     _loadKegiatan();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) => _loadKegiatanSilent());
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadKegiatan() async {
-    setState(() => _isLoading = true);
+    if (mounted) setState(() => _isLoading = true);
     try {
+      final user = await ApiService.getCurrentUser();
+      _currentUserId = int.tryParse(user['id'].toString()) ?? 0;
+
       final result = await ApiService.getAllKegiatan();
       if (result['statusCode'] == 200 && result['body']['data'] != null) {
-        setState(() {
-          _kegiatanList = result['body']['data'];
-          _isLoading = false;
-        });
+        if (mounted) {
+          setState(() {
+            _kegiatanList = result['body']['data'];
+            _isLoading = false;
+          });
+        }
       } else {
+        if (mounted) {
+          setState(() {
+            _kegiatanList = [];
+            _isLoading = false;
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
         setState(() {
           _kegiatanList = [];
           _isLoading = false;
         });
       }
+    }
+  }
+
+  Future<void> _loadKegiatanSilent() async {
+    try {
+      final result = await ApiService.getAllKegiatan();
+      if (result['statusCode'] == 200 && result['body']['data'] != null) {
+        if (mounted) {
+          setState(() {
+            _kegiatanList = result['body']['data'];
+          });
+        }
+      }
     } catch (e) {
-      setState(() {
-        _kegiatanList = [];
-        _isLoading = false;
-      });
+      // Silent fail
     }
   }
 
@@ -116,7 +150,7 @@ class _HomePageState extends State<HomePage> {
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
-                    children: ['Semua Olahraga', 'Badminton', 'Tennis', 'Basket', 'Futsal'].map((cat) {
+                    children: ['Semua Olahraga', 'Tennis', 'Football', 'Basketball', 'Badminton', 'E-sports', 'Board Games', 'Social Hangouts'].map((cat) {
                       return GestureDetector(
                         onTap: () => setState(() => _selectedCategory = cat),
                         child: _buildCategoryChip(cat, _selectedCategory == cat, primaryColor),
@@ -152,6 +186,22 @@ class _HomePageState extends State<HomePage> {
                     if (locName.contains('|')) {
                       locName = locName.split('|')[0];
                     }
+
+                    // Check if current user is the host or a participant
+                    final bool isHost = (int.tryParse(kegiatan['host_id']?.toString() ?? '') ?? 0) == _currentUserId;
+                    final List<dynamic> peserta = kegiatan['peserta'] ?? [];
+                    final bool isJoined = peserta.any((p) => (int.tryParse(p['id']?.toString() ?? '') ?? 0) == _currentUserId);
+                    final bool isJoinedOrHost = isHost || isJoined;
+
+                    String buttonText;
+                    if (isJoinedOrHost) {
+                      buttonText = 'Lihat Kegiatan';
+                    } else if (joined >= maxSlot) {
+                      buttonText = 'Penuh';
+                    } else {
+                      buttonText = 'Ikuti Mabar';
+                    }
+
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 16),
                       child: _buildMatchCard(
@@ -176,7 +226,7 @@ class _HomePageState extends State<HomePage> {
                             .map<String?>((p) => (p['foto_profil'] != null && p['foto_profil'].toString().isNotEmpty) ? p['foto_profil'] : null)
                             .toList(),
                         participantsExtra: joined > 3 ? '+${joined - 3}' : '',
-                        buttonText: joined >= maxSlot ? 'Penuh' : 'Ikuti Mabar',
+                        buttonText: buttonText,
                         primaryColor: primaryColor,
                         kegiatanId: kegiatan['id'],
                       ),
@@ -206,9 +256,10 @@ class _HomePageState extends State<HomePage> {
         child: BottomNavigationBar(
           currentIndex: _selectedIndex,
           onTap: (index) {
-            setState(() => _selectedIndex = index);
+            if (index == 0) return;
             if (index == 1) Navigator.pushReplacementNamed(context, '/add_event');
-            if (index == 2) Navigator.pushReplacementNamed(context, '/profile');
+            if (index == 2) Navigator.pushReplacementNamed(context, '/chat_list');
+            if (index == 3) Navigator.pushReplacementNamed(context, '/profile');
           },
           selectedItemColor: primaryColor,
           unselectedItemColor: const Color(0xFF8A8A8A),
@@ -216,9 +267,11 @@ class _HomePageState extends State<HomePage> {
           unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500),
           backgroundColor: Colors.white,
           elevation: 0,
+          type: BottomNavigationBarType.fixed,
           items: const [
             BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.home, size: 28)), label: 'Beranda'),
             BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.add_circle_outline, size: 28)), label: 'Tambah'),
+            BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.chat_bubble_outline, size: 28)), label: 'Obrolan'),
             BottomNavigationBarItem(icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.person_outline, size: 28)), label: 'Profil'),
           ],
         ),
@@ -273,7 +326,12 @@ class _HomePageState extends State<HomePage> {
             children: [
               CircleAvatar(
                 radius: 20, 
-                backgroundImage: hostImage != null && hostImage.isNotEmpty ? NetworkImage(hostImage) : null,
+                backgroundImage: hostImage != null && hostImage.isNotEmpty
+                    ? NetworkImage(
+                        hostImage,
+                        headers: const {'X-Tunnel-Skip-AntiPhishing-Page': 'true'},
+                      )
+                    : null,
                 child: (hostImage == null || hostImage.isEmpty) ? const Icon(Icons.person, size: 24, color: Colors.grey) : null,
               ),
               const SizedBox(width: 12),
@@ -330,7 +388,12 @@ class _HomePageState extends State<HomePage> {
                           backgroundColor: Colors.white, 
                           child: CircleAvatar(
                             radius: 14, 
-                            backgroundImage: participantsImages[i] != null && participantsImages[i]!.isNotEmpty ? NetworkImage(participantsImages[i]!) : null,
+                            backgroundImage: participantsImages[i] != null && participantsImages[i]!.isNotEmpty
+                                ? NetworkImage(
+                                    participantsImages[i]!,
+                                    headers: const {'X-Tunnel-Skip-AntiPhishing-Page': 'true'},
+                                  )
+                                : null,
                             child: (participantsImages[i] == null || participantsImages[i]!.isEmpty) ? const Icon(Icons.person, size: 16, color: Colors.grey) : null,
                           )
                         ),
@@ -345,8 +408,11 @@ class _HomePageState extends State<HomePage> {
               ),
               const Spacer(),
               ElevatedButton(
-                onPressed: () {
-                  Navigator.pushNamed(context, '/detail', arguments: kegiatanId);
+                onPressed: () async {
+                  final result = await Navigator.pushNamed(context, '/detail', arguments: kegiatanId);
+                  if (result == true) {
+                    _loadKegiatan();
+                  }
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: primaryColor,
